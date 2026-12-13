@@ -9,10 +9,25 @@ import unittest
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-REPO_DIR = SKILL_DIR.parent.parent
 REFERENCE = SKILL_DIR / "reference"
 DESIGN_SYSTEM = REFERENCE / "design_system"
-EDITOR_FONTS = REPO_DIR / "editor" / "neo-ppt" / "fonts" / "fnt"
+
+
+def find_editor_root() -> Path:
+    """Locate the bundled neo-ppt mirror.
+
+    The editor lives in different places depending on the layout:
+      - repository:  <repo>/skills/open-kimi-ppt/  ->  <repo>/editor/
+      - installed:   <skill>/                     ->  <skill>/editor/
+    """
+    for candidate in (SKILL_DIR / "editor", SKILL_DIR.parent.parent / "editor"):
+        if (candidate / "neo-ppt" / "assets").is_dir():
+            return candidate
+    return SKILL_DIR / "editor"
+
+
+EDITOR_ROOT = find_editor_root()
+EDITOR_FONTS = EDITOR_ROOT / "neo-ppt" / "fonts" / "fnt"
 
 # The official editor lists 24 bundled families; only some ship with the mirror.
 UNAVAILABLE_FONTS = {
@@ -42,7 +57,7 @@ def bundled_fonts() -> set:
 
 def editor_font_families() -> set:
     """Families the official editor knows about (from its font manifest)."""
-    source = REPO_DIR / "editor" / "neo-ppt" / "assets" / "ThumbnailSlide-COLdjDXw.js"
+    source = EDITOR_ROOT / "neo-ppt" / "assets" / "ThumbnailSlide-COLdjDXw.js"
     if not source.is_file():
         return set()
     text = source.read_text(encoding="utf-8")
@@ -179,15 +194,19 @@ class ThemeDocLinkTests(unittest.TestCase):
     """theme.md / theme_EN.md must point at files that exist."""
 
     def test_theme_links_resolve(self):
+        # theme.md lives at the repository root, not inside the skill folder.
+        roots = [SKILL_DIR, SKILL_DIR.parent.parent, SKILL_DIR.parent]
         for name in ("theme.md", "theme_EN.md"):
-            path = REPO_DIR / name
-            if not path.is_file():
+            path = next((r / name for r in roots if (r / name).is_file()), None)
+            if path is None:
                 continue
             text = path.read_text(encoding="utf-8")
             targets = re.findall(r"skills/open-kimi-ppt/reference/design_system/[^)\s]+\.md", text)
             self.assertTrue(targets, f"{name} has no design system links")
             for target in targets:
-                self.assertTrue((REPO_DIR / target).is_file(), f"{name}: broken link {target}")
+                # Resolve the link relative to wherever theme.md was found.
+                resolved = (path.parent / target).resolve()
+                self.assertTrue(resolved.is_file(), f"{name}: broken link {target}")
 
 
 if __name__ == "__main__":
