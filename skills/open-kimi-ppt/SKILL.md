@@ -97,7 +97,11 @@ When generating a PPT, adopt different production approaches for different user 
 
 ##### Design system
 1. Read the general constraints section of the `reference/slides_categories.md` guide, and read the scenario document corresponding to the user's query as the design foundation
-2. Read the specified design system as the presentation style: either the user-provided design scheme, or the matching preset under `reference/design_system/` (search by name / path the user specified; prefer the folder's `design.md` when present). It is strictly forbidden to reference or mix in other design styles
+2. Read the specified design system as the presentation style: either the user-provided design scheme, or the matching preset in `reference/design_system/`. **Always read `reference/design_system/index.md` first** - it lists all 60 presets with their category, style summary and path; never search the directory tree by hand.
+   - The library holds **two** sets of presets: `main/` (30, executable specs: palette, layout skeleton, typography scale, slide-type table, density baseline) and `extra/` (30, longer 11-chapter style specifications). Both are valid; `main` is the default when the user names a preset without a path.
+   - **16 preset names exist in both sets with different palettes and layouts** (for example `indigo-due-diligence` exists as `main/consulting/` and `extra/strategy/`). When the user names a preset that exists in both, ask which one, or pick `main` and say so explicitly.
+   - Read exactly **one** preset file. It is strictly forbidden to reference or mix in other design styles.
+   - Fonts named by a preset may not be bundled for offline use. Check `reference/fonts.md` (availability tiers + fallback map) and apply the fallback when required.
 3. Produce the presentation with reference to the above
 4. Do not auto-pick a preset during self-directed design; only use `reference/design_system/` when a preset is explicitly specified
 
