@@ -22,24 +22,51 @@
         window.INJECT_ENV = Object.assign({}, window.INJECT_ENV, { theme: "light" });
         document.documentElement.classList.remove("dark");
         document.documentElement.classList.add("light");
-        // Completely offline: block cloud APIs early
+        // Completely offline: block cloud APIs early.
+        //
+        // Every outbound channel must be covered, otherwise the official bundle
+        // still talks to the network:
+        //   - fetch()            -> patched below
+        //   - XMLHttpRequest     -> patched below
+        //   - <script src>       -> patched below (the analytics SDK and the
+        //                            APM html2canvas helper are injected this
+        //                            way, so fetch/XHR patching alone is NOT enough)
+        //   - navigator.sendBeacon -> patched below (not routed through fetch/XHR)
+        //
+        // Note: the third-party hosts live on *volccdn.com* (not volces.com),
+        // so a /volces\.com/ pattern alone does not cover them.
         const blocked = [
           /\/apiv2\//,
           /www\.kimi\.com/,
           /kimi\.ai/,
           /slides\.kimi\./,
+          // ByteDance/Volcengine telemetry: event endpoints, A/B endpoints,
+          // the collect SDK host, the APM screenshot host, and the device
+          // fingerprint host.
           /gator\.volces\.com/,
+          /tab\.volces\.com/,
           /volces\.com/,
+          /volccdn\.com/,
+          /static\.trustdecision\.com/,
+          /td-static\.kimi\.link/,
           /byteimg\.com\/obj\/.*log/,
           /\/list$/,
           /accounts\.google\.com/,
           /googleapis\.com/,
           /docs\.google\.com/,
         ];
+        const isBlocked = (url) => {
+          if (!url) return false;
+          try {
+            return blocked.some((re) => re.test(String(url)));
+          } catch {
+            return false;
+          }
+        };
         const nativeFetch = window.fetch.bind(window);
         window.fetch = function (input, init) {
           const url = typeof input === "string" ? input : input && input.url;
-          if (url && blocked.some((re) => re.test(String(url)))) {
+          if (isBlocked(url)) {
             return Promise.resolve(
               new Response(JSON.stringify({ signature: "offline-bypass", algorithm: "Ed25519", offline: true }), {
                 status: 200,
@@ -56,7 +83,7 @@
         };
         const XS = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.send = function () {
-          if (this.__ndUrl && blocked.some((re) => re.test(String(this.__ndUrl)))) {
+          if (isBlocked(this.__ndUrl)) {
             Object.defineProperty(this, "status", { value: 200 });
             Object.defineProperty(this, "responseText", { value: '{"offline":true}' });
             this.onload && this.onload();
@@ -64,6 +91,48 @@
           }
           return XS.apply(this, arguments);
         };
+        // <script src="..."> injection bypasses fetch/XHR entirely. The official
+        // bundle loads the analytics SDK and the APM helper this way, so the
+        // request would leave the machine unless the element src is neutralised.
+        const nativeSetAttribute = Element.prototype.setAttribute;
+        Element.prototype.setAttribute = function (name, value) {
+          if (
+            this instanceof HTMLScriptElement &&
+            name === "src" &&
+            isBlocked(value)
+          ) {
+            // Keep the promise-style loader in the bundle happy: resolve the
+            // "load" event so it does not retry forever.
+            queueMicrotask(() => this.dispatchEvent(new Event("error")));
+            return;
+          }
+          return nativeSetAttribute.call(this, name, value);
+        };
+        const nativeScriptSrc = Object.getOwnPropertyDescriptor(
+          HTMLScriptElement.prototype,
+          "src",
+        );
+        if (nativeScriptSrc && nativeScriptSrc.set) {
+          Object.defineProperty(HTMLScriptElement.prototype, "src", {
+            ...nativeScriptSrc,
+            set(value) {
+              if (isBlocked(value)) {
+                queueMicrotask(() => this.dispatchEvent(new Event("error")));
+                return;
+              }
+              nativeScriptSrc.set.call(this, value);
+            },
+          });
+        }
+        // navigator.sendBeacon is neither fetch nor XHR, so it needs its own
+        // guard; the analytics SDK uses it for page-exit reports.
+        if (navigator.sendBeacon) {
+          const nativeSendBeacon = navigator.sendBeacon.bind(navigator);
+          navigator.sendBeacon = function (url, data) {
+            if (isBlocked(url)) return true;
+            return nativeSendBeacon(url, data);
+          };
+        }
       })();
     </script>
     <!-- Local bridge MUST load before official app (defines __NEODECK_CONNECT__) -->

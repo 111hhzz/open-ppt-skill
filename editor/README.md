@@ -9,12 +9,16 @@
 ## 启动
 
 ```bash
-cd editor
-npx serve .
-# 或 python3 -m http.server 55173
+# 推荐：内置服务器（无需任何外部依赖，端口固定 55173）
+node editor/serve.js --port 55173
+
+# 仓库内等价写法
+node bin/open-kimi-ppt-skill.js serve
 ```
 
-浏览器打开根路径即可（不要用 file://）。仓库内也可用 `npx open-kimi-ppt-skill serve`。
+浏览器打开 http://127.0.0.1:55173/ 即可（不要用 file://）。
+
+> `npx open-kimi-ppt-skill serve` 依赖 npm registry：包被下架或机器无法访问 registry 时不可用，因此技能内自带 `editor/serve.js` 作为无依赖替代。
 
 ## 使用
 
@@ -29,6 +33,7 @@ editor/
   index.html          # 唯一入口（官方 UI + 本地顶栏）
   local-bridge.js     # 取代 Penpal 父页面的本地桥
   local-shell.css
+  serve.js            # 无依赖的本地静态服务器（端口 55173）
   neo-ppt/            # 官方前端镜像
     assets/
       pptd_wasm_bg-DPPWdROu.wasm   # 唯一一份 patched PPTX WASM（真源）

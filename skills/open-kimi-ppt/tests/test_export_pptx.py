@@ -234,3 +234,27 @@ class ExportPptxTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FallbackClassificationTests(unittest.TestCase):
+    """The browser fallback must only trigger for toolchain problems."""
+
+    def test_content_error_does_not_fall_back(self):
+        from export_pptx import ContentError, is_toolchain_error
+
+        self.assertFalse(is_toolchain_error(ContentError("invalid YAML in deck.pptd")))
+
+    def test_toolchain_errors_fall_back(self):
+        from export_pptx import ExportError, is_toolchain_error
+
+        for message in (
+            "local exporter missing: /tmp/export-pptd.mjs",
+            "node is required for local WASM export",
+            "expected editor/neo-ppt/assets/pptd_wasm_bg-DPPWdROu.wasm",
+        ):
+            self.assertTrue(is_toolchain_error(ExportError(message)), message)
+
+    def test_generic_export_error_is_not_treated_as_toolchain(self):
+        from export_pptx import ExportError, is_toolchain_error
+
+        self.assertFalse(is_toolchain_error(ExportError("some unrelated failure")))

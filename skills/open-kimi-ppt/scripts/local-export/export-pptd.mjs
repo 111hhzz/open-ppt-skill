@@ -44,13 +44,41 @@ async function loadYaml() {
       // fallback: python3 + PyYAML
       return (text) => {
         const { spawnSync } = require('node:child_process');
-        const r = spawnSync(
-          'python3',
-          ['-c', 'import sys,yaml,json; print(json.dumps(yaml.safe_load(sys.stdin.read()), ensure_ascii=False))'],
-          { input: text, encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 },
+        // Try the plain name first, then the Windows launcher, so the exporter
+        // also works when only `python` (not `python3`) is installed.
+        const candidates = ['python3', 'python'];
+        // Force UTF-8 on both ends of the pipe. On Windows the default
+        // console code page (cp936) would otherwise mangle non-ASCII text and
+        // produce lone surrogates that PyYAML then rejects.
+        const script = [
+          'import sys,yaml,json',
+          'sys.stdin.reconfigure(encoding="utf-8")',
+          'sys.stdout.reconfigure(encoding="utf-8")',
+          'print(json.dumps(yaml.safe_load(sys.stdin.read()), ensure_ascii=False))',
+        ].join(';');
+        let lastError = null;
+        for (const command of candidates) {
+          const r = spawnSync(command, ['-c', script], {
+            input: text,
+            encoding: 'utf8',
+            maxBuffer: 50 * 1024 * 1024,
+          });
+          if (r.error && r.error.code === 'ENOENT') {
+            lastError = command + ' not found';
+            continue;
+          }
+          if (r.status !== 0) {
+            lastError = (r.stderr || r.stdout || '').toString().trim();
+            continue;
+          }
+          return JSON.parse(r.stdout);
+        }
+        throw new Error(
+          'no YAML parser available: install the optional `yaml` npm package ' +
+            '(npm install yaml) or install PyYAML for python3/python. ' +
+            'Last error: ' +
+            lastError,
         );
-        if (r.status !== 0) throw new Error('python yaml failed: ' + (r.stderr || r.stdout));
-        return JSON.parse(r.stdout);
       };
     }
   }
