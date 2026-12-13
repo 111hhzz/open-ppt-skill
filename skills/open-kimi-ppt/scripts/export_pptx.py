@@ -65,6 +65,33 @@ class ExportError(RuntimeError):
     pass
 
 
+class ContentError(ExportError):
+    """The deck itself is invalid (bad YAML, illegal fields, ...).
+
+    Unlike a missing toolchain, this must not silently fall back to the browser
+    path: the browser would hit the same content problem and only bury the
+    real error behind a browser-launch failure.
+    """
+
+
+# Substrings that identify a *toolchain* problem rather than a content problem.
+_TOOLCHAIN_ERROR_MARKERS = (
+    "local exporter missing",
+    "node is required",
+    "local patched WASM",
+    "expected editor/neo-ppt/assets",
+    "scripts/local-export/pptd_wasm_bg.wasm",
+)
+
+
+def is_toolchain_error(exc: Exception) -> bool:
+    """True when the error means the local WASM toolchain is unavailable."""
+    if isinstance(exc, ContentError):
+        return False
+    message = str(exc).lower()
+    return any(marker.lower() in message for marker in _TOOLCHAIN_ERROR_MARKERS)
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, _format: str, *_args: Any) -> None:
         return
@@ -360,9 +387,9 @@ def read_yaml_mapping(path: Path) -> Tuple[str, Dict[str, Any]]:
     try:
         value = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise ExportError(f"invalid YAML in {path}: {exc}") from exc
+        raise ContentError(f"invalid YAML in {path}: {exc}") from exc
     if not isinstance(value, dict):
-        raise ExportError(f"expected a YAML mapping in {path}")
+        raise ContentError(f"expected a YAML mapping in {path}")
     return text, value
 
 
@@ -881,7 +908,7 @@ def export_pptx_local(
         timeout=300,
     )
     if process.returncode != 0:
-        raise ExportError(
+        raise ContentError(
             f"local WASM export failed ({process.returncode}):\n{process.stdout[-4000:]}"
         )
 
@@ -908,6 +935,11 @@ def export_pptx(
         try:
             return export_pptx_local(source, output, transition, force=force)
         except ExportError as exc:
+            # Only fall back when the *toolchain* is missing. A malformed deck
+            # is a content problem: silently switching to the browser path
+            # hides the real cause behind a browser-launch error.
+            if not is_toolchain_error(exc):
+                raise
             log(f"local WASM export unavailable ({exc}); falling back to local browser editor")
 
     manifest = find_manifest(source)

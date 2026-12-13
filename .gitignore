@@ -13,3 +13,6 @@ __pycache__/
 
 # Local skill install metadata
 _user_meta.json
+
+# Node dependencies (the `yaml` package is an optional dependency)
+node_modules/
